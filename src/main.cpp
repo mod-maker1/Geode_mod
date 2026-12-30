@@ -4,31 +4,58 @@
 
 using namespace geode::prelude;
 
-// ID объектов: заливка, линия контура, градиент, точка
-constexpr int FILL = 211, LINE = 468, GLOW = 1011, DOT = 1764;
+// ID объектов: заливка, линия контура, точка (GLOW - старый декор "Неона")
+constexpr int FILL = 211, LINE = 468, DOT = 1764, GLOW = 1011;
 // Цветовые каналы
-constexpr int BLACK = 1010, WHITE = 1011, P1 = 1005, LBG = 1007;
+constexpr int BLACK = 1010, WHITE = 1011, P1 = 1005, P2 = 1006, LBG = 1007;
+
+enum Pattern { NONE, SQUARE, RING, DIAMOND, DOTS, BUTTON, HSTRIPES, VSTRIPES, CROSS, DIAG, CHECKER };
 
 struct Style {
     char const* name;
-    int fill;   // цвет заливки (0 = без декора)
-    int edge;   // цвет контура
-    int glow;   // цвет свечения (0 = нет)
-    int inner;  // цвет внутреннего квадрата (0 = нет)
-    float innerScale;
-    int dots;   // цвет точек по углам (0 = нет)
+    int fill;      // цвет заливки (0 = без декора)
+    int edge;      // цвет контура
+    Pattern pattern;
+    int color;     // цвет узора
+    float size;    // размер для квадрата, рамки и ромба
 };
 
 static const Style STYLES[] = {
-    {"Простой",  0,     0,     0,  0,     0.f,  0},
-    {"Тёмный",   BLACK, WHITE, 0,  0,     0.f,  0},
-    {"Неон",     BLACK, P1,    P1, 0,     0.f,  0},
-    {"Рамка",    BLACK, WHITE, 0,  WHITE, .33f, 0},
-    {"Панель",   LBG,   WHITE, 0,  BLACK, .6f,  0},
-    {"Заклёпки", BLACK, WHITE, 0,  0,     0.f,  WHITE},
+    {"Простой", 0, 0, NONE, 0, 0},
+    {"Тёмный", BLACK, WHITE, NONE, 0, 0},
+    {"Неон", BLACK, P1, NONE, 0, 0},
+    {"Рамка", BLACK, WHITE, SQUARE, WHITE, .33f},
+    {"Панель", LBG, WHITE, SQUARE, BLACK, .6f},
+    {"Заклёпки", BLACK, WHITE, DOTS, WHITE, 0},
+    {"Контур P2", BLACK, P2, NONE, 0, 0},
+    {"Белый", WHITE, BLACK, NONE, 0, 0},
+    {"Небо", LBG, WHITE, NONE, 0, 0},
+    {"Ядро", BLACK, P1, SQUARE, P1, .4f},
+    {"Плита", WHITE, BLACK, SQUARE, LBG, .65f},
+    {"Окно", BLACK, WHITE, RING, WHITE, .65f},
+    {"Портал", BLACK, P2, RING, P2, .55f},
+    {"Мишень", WHITE, BLACK, RING, BLACK, .7f},
+    {"Ромб", BLACK, WHITE, DIAMOND, WHITE, .45f},
+    {"Кристалл", BLACK, P2, DIAMOND, P2, .55f},
+    {"Самоцвет", LBG, WHITE, DIAMOND, WHITE, .5f},
+    {"Болты", LBG, BLACK, DOTS, BLACK, 0},
+    {"Огоньки", BLACK, P1, DOTS, P1, 0},
+    {"Кнопка", BLACK, WHITE, BUTTON, WHITE, 0},
+    {"Полосы", BLACK, WHITE, HSTRIPES, WHITE, 0},
+    {"Лазер", BLACK, P1, HSTRIPES, P1, 0},
+    {"Жалюзи", LBG, BLACK, HSTRIPES, BLACK, 0},
+    {"Решётка", BLACK, WHITE, VSTRIPES, WHITE, 0},
+    {"Штрихкод", WHITE, BLACK, VSTRIPES, BLACK, 0},
+    {"Плюс", BLACK, WHITE, CROSS, WHITE, 0},
+    {"Прицел", BLACK, P2, CROSS, P2, 0},
+    {"Крест", BLACK, P1, DIAG, P1, 0},
+    {"Ящик", LBG, BLACK, DIAG, BLACK, 0},
+    {"Шахматы", BLACK, WHITE, CHECKER, WHITE, 0},
 };
+constexpr int COUNT = static_cast<int>(std::size(STYLES));
+constexpr int PER_PAGE = 6;
 
-struct Part { int id; float dx, dy, rot, scale; int color, order; };
+struct Part { int id; float dx, dy, rot, sx, sy; int color, order; };
 
 static float lineOffset() {
     auto line = GameObject::createWithKey(LINE);
@@ -40,19 +67,47 @@ static float lineOffset() {
 static std::vector<Part> makeParts(Style const& s, std::array<bool, 4> sides) {
     std::vector<Part> parts;
     if (!s.fill) return parts;
-    parts.push_back({FILL, 0, 0, 0, 1, s.fill, 1});
-    if (s.glow) parts.push_back({GLOW, 0, 0, 0, 1, s.glow, 2});
-    if (s.inner) parts.push_back({FILL, 0, 0, 0, s.innerScale, s.inner, 3});
-    if (s.dots) {
-        for (float x : {-8.f, 8.f})
-            for (float y : {-8.f, 8.f})
-                parts.push_back({DOT, x, y, 0, 1, s.dots, 4});
+    parts.push_back({FILL, 0, 0, 0, 1, 1, s.fill, 1});
+
+    auto box = [&](float x, float y, float sx, float sy, float rot, int color, int order) {
+        parts.push_back({FILL, x, y, rot, sx, sy, color, order});
+    };
+    int c = s.color;
+    switch (s.pattern) {
+        case SQUARE: box(0, 0, s.size, s.size, 0, c, 2); break;
+        case RING:
+            box(0, 0, s.size, s.size, 0, c, 2);
+            box(0, 0, s.size - .2f, s.size - .2f, 0, s.fill, 3);
+            break;
+        case DIAMOND: box(0, 0, s.size, s.size, 45, c, 2); break;
+        case DOTS:
+            for (float x : {-8.f, 8.f})
+                for (float y : {-8.f, 8.f})
+                    parts.push_back({DOT, x, y, 0, 1, 1, c, 2});
+            break;
+        case BUTTON: parts.push_back({DOT, 0, 0, 0, 2.5f, 2.5f, c, 2}); break;
+        case HSTRIPES: for (float y : {-7.f, 0.f, 7.f}) box(0, y, .75f, .1f, 0, c, 2); break;
+        case VSTRIPES: for (float x : {-7.f, 0.f, 7.f}) box(x, 0, .1f, .75f, 0, c, 2); break;
+        case CROSS:
+            box(0, 0, .65f, .17f, 0, c, 2);
+            box(0, 0, .17f, .65f, 0, c, 2);
+            break;
+        case DIAG:
+            box(0, 0, .95f, .1f, 45, c, 2);
+            box(0, 0, .95f, .1f, 135, c, 2);
+            break;
+        case CHECKER:
+            box(-7.5f, 7.5f, .5f, .5f, 0, c, 2);
+            box(7.5f, -7.5f, .5f, .5f, 0, c, 2);
+            break;
+        case NONE: break;
     }
+
     float o = lineOffset();
     float dx[4] = {0, o, 0, -o};
     float dy[4] = {o, 0, -o, 0};
     for (int i = 0; i < 4; i++) {
-        if (sides[i]) parts.push_back({LINE, dx[i], dy[i], 90.f * i, 1, s.edge, 5});
+        if (sides[i]) parts.push_back({LINE, dx[i], dy[i], 90.f * i, 1, 1, s.edge, 5});
     }
     return parts;
 }
@@ -137,7 +192,8 @@ static void applyStyle(EditorUI* ui, Style const& style) {
             deco.set("2", fmt::format("{}", x + p.dx));
             deco.set("3", fmt::format("{}", y + p.dy));
             deco.set("6", fmt::format("{}", p.rot));
-            deco.set("32", fmt::format("{}", p.scale));
+            deco.set("128", fmt::format("{}", p.sx));
+            deco.set("129", fmt::format("{}", p.sy));
             deco.set("21", fmt::format("{}", p.color));
             deco.set("24", "5");
             deco.set("25", fmt::format("{}", p.order));
@@ -159,47 +215,84 @@ static void applyStyle(EditorUI* ui, Style const& style) {
 static CCNode* makePreview(Style const& style) {
     auto node = CCNode::create();
     node->setContentSize({40.f, 40.f});
-    auto addSprite = [&](int id, float x, float y, float rot, float scale, int color) {
+    auto addSprite = [&](int id, float x, float y, float rot, float sx, float sy, int color) {
         auto spr = GameObject::createWithKey(id);
         if (!spr) return;
         spr->setPosition({20.f + x, 20.f + y});
         spr->setRotation(rot);
-        spr->setScale(scale);
+        spr->setScaleX(sx);
+        spr->setScaleY(sy);
         if (color == BLACK) spr->setColor({0, 0, 0});
         if (color == P1) spr->setColor({0, 255, 120});
+        if (color == P2) spr->setColor({0, 200, 255});
         if (color == LBG) spr->setColor({60, 120, 220});
         node->addChild(spr);
     };
-    addSprite(1, 0, 0, 0, 1, 0);
+    addSprite(1, 0, 0, 0, 1, 1, 0);
     for (auto const& p : makeParts(style, {true, true, true, true}))
-        addSprite(p.id, p.dx, p.dy, p.rot, p.scale, p.color);
+        addSprite(p.id, p.dx, p.dy, p.rot, p.sx, p.sy, p.color);
     return node;
 }
 
 class StylePopup : public geode::Popup {
 protected:
     EditorUI* m_ui = nullptr;
+    CCLabelBMFont* m_pageLabel = nullptr;
+    std::vector<CCNode*> m_items;
+    static inline int s_page = 0; // помним открытую страницу
 
     bool init(EditorUI* ui) {
-        if (!Popup::init(320.f, 230.f)) return false;
+        if (!Popup::init(320.f, 250.f)) return false;
         m_ui = ui;
         this->setTitle("Стили блоков");
 
-        for (int i = 0; i < static_cast<int>(std::size(STYLES)); i++) {
-            float x = 65.f + (i % 3) * 95.f;
-            float y = 150.f - (i / 3) * 90.f;
+        for (int dir : {-1, 1}) {
+            auto spr = ButtonSprite::create(dir < 0 ? "<" : ">");
+            spr->setScale(.6f);
+            auto arrow = CCMenuItemSpriteExtra::create(
+                spr, this, menu_selector(StylePopup::onPage));
+            arrow->setTag(dir);
+            arrow->setPosition({160.f + dir * 65.f, 22.f});
+            m_buttonMenu->addChild(arrow);
+        }
+        m_pageLabel = CCLabelBMFont::create("", "bigFont.fnt");
+        m_pageLabel->setScale(.45f);
+        m_pageLabel->setPosition({160.f, 22.f});
+        m_mainLayer->addChild(m_pageLabel);
+
+        this->showPage();
+        return true;
+    }
+
+    void showPage() {
+        for (auto node : m_items) node->removeFromParent();
+        m_items.clear();
+        int pages = (COUNT + PER_PAGE - 1) / PER_PAGE;
+        m_pageLabel->setString(fmt::format("{}/{}", s_page + 1, pages).c_str());
+
+        for (int i = s_page * PER_PAGE; i < std::min(COUNT, (s_page + 1) * PER_PAGE); i++) {
+            int slot = i % PER_PAGE;
+            float x = 65.f + (slot % 3) * 95.f;
+            float y = 175.f - (slot / 3) * 85.f;
 
             auto btn = CCMenuItemSpriteExtra::create(
                 makePreview(STYLES[i]), this, menu_selector(StylePopup::onStyle));
             btn->setTag(i);
             btn->setPosition({x, y});
             m_buttonMenu->addChild(btn);
+            m_items.push_back(btn);
 
             auto label = CCLabelTTF::create(STYLES[i].name, "Arial", 13.f);
-            label->setPosition({x, y - 32.f});
+            label->setPosition({x, y - 31.f});
             m_mainLayer->addChild(label);
+            m_items.push_back(label);
         }
-        return true;
+    }
+
+    void onPage(CCObject* sender) {
+        int pages = (COUNT + PER_PAGE - 1) / PER_PAGE;
+        s_page = (s_page + sender->getTag() + pages) % pages;
+        this->showPage();
     }
 
     void onStyle(CCObject* sender) {
