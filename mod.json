@@ -1,0 +1,9 @@
+{
+    "geode": "6.2.0",
+    "gd": { "android": "2.2091", "win": "2.2091" },
+    "version": "v1.0.0",
+    "id": "me.blockdesign",
+    "name": "Block Design",
+    "developer": "me",
+    "description": "Change the design of selected blocks in the editor"
+}
